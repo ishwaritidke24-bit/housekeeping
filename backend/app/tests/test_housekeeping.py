@@ -385,27 +385,53 @@ def test_ai_validation_flags_mismatched_room_and_empty_extraction():
     assert empty_res.needs_review is True
 
 
-def test_ai_service_handles_invalid_json_from_sdk(monkeypatch):
+def test_ai_service_handles_interactions_api_valid_and_invalid_json(monkeypatch):
     from types import SimpleNamespace
     from app.services import ai_service
 
-    class FakeModels:
-        def generate_content(self, **_kwargs):
-            return SimpleNamespace(parsed=None, text="{not valid json")
+    captured_calls = []
 
-    class FakeClient:
+    class FakeInteractions:
+        def __init__(self, output_text: str):
+            self._output_text = output_text
+
+        def create(self, **kwargs):
+            captured_calls.append(kwargs)
+            return SimpleNamespace(output_text=self._output_text)
+
+    class FakeInvalidClient:
         def __init__(self, api_key: str):
-            self.models = FakeModels()
+            self.interactions = FakeInteractions("{not valid json")
 
-    monkeypatch.setattr(ai_service, "get_settings", lambda: SimpleNamespace(
-        gemini_api_key="test-key",
-        gemini_model="gemini-2.5-flash",
-    ))
-    monkeypatch.setattr(ai_service.genai, "Client", FakeClient)
+    monkeypatch.setattr(
+        ai_service,
+        "get_settings",
+        lambda: SimpleNamespace(
+            gemini_api_key="test-key",
+            gemini_model="gemini-3.5-flash-lite",
+        ),
+    )
+    monkeypatch.setattr(ai_service.genai, "Client", FakeInvalidClient)
 
     try:
         ai_service.interpret_guest_message("101", "Please send extra towels.")
         assert False, "Expected AIServiceError for invalid JSON"
     except AIServiceError as exc:
         assert "invalid structured JSON" in str(exc)
+
+    assert captured_calls[-1]["model"] == "gemini-3.5-flash-lite"
+    assert captured_calls[-1]["response_format"]["mime_type"] == "application/json"
+
+    class FakeValidClient:
+        def __init__(self, api_key: str):
+            self.interactions = FakeInteractions(
+                '{"tasks":[{"title":"Deliver extra towels","category":"guest_request",'
+                '"description":"Deliver two extra towels.","priority":"normal"}],'
+                '"notes":[],"needs_review":false,"review_reason":null}'
+            )
+
+    monkeypatch.setattr(ai_service.genai, "Client", FakeValidClient)
+    valid = ai_service.interpret_guest_message("101", "Please send two extra towels.")
+    assert len(valid.tasks) == 1
+    assert valid.tasks[0].title == "Deliver extra towels"
 

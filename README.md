@@ -35,7 +35,7 @@ A calm, operational hotel housekeeping management system built for **The Grand H
 - **Frontend**: React 19, TypeScript, Vite 6, Tailwind CSS v4, Lucide icons
 - **Backend**: Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0, `psycopg` v3
 - **Database**: PostgreSQL (Neon for production) and SQLite (local development via identical SQLAlchemy models)
-- **AI**: Google Gemini API via official `google-genai` Python SDK (`GEMINI_MODEL` configurable, defaults to `gemini-2.5-flash`)
+- **AI**: Google Gemini API via official `google-genai` Python SDK Interactions API (`GEMINI_MODEL` configurable, defaults to `gemini-3.5-flash-lite`)
 - **Testing**: `pytest` + FastAPI `TestClient`
 
 ---
@@ -114,7 +114,7 @@ Open `http://localhost:5173`.
 | `DATABASE_URL` | SQLite or Neon PostgreSQL connection string | `sqlite:///./butler_housekeeping.db` |
 | `CORS_ORIGINS` | Comma-separated allowed frontend origins | `http://localhost:5173,http://127.0.0.1:5173` |
 | `GEMINI_API_KEY` | Server-side Google Gemini API key (optional; without it requests safely route to Review Queue) | _(keep secret)_ |
-| `GEMINI_MODEL` | Gemini model identifier | `gemini-2.5-flash` |
+| `GEMINI_MODEL` | Gemini model identifier | `gemini-3.5-flash-lite` |
 
 ### Frontend (`frontend/.env`)
 
@@ -150,7 +150,7 @@ npm run build
    - Create a Neon project and copy the connection string (`postgresql://USER:PASSWORD@HOST/DBNAME?sslmode=require`).
 2. **Render Backend**:
    - Connect the repository using [`render.yaml`](render.yaml) (`rootDir: backend`).
-   - Set environment variables: `DATABASE_URL` (Neon URL), `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-2.5-flash`, and `CORS_ORIGINS` (your Vercel domain).
+   - Set environment variables: `DATABASE_URL` (Neon URL), `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash-lite`, and `CORS_ORIGINS` (your Vercel domain).
    - Tables and demo rooms (`101`–`110`) seed idempotently on first boot.
 3. **Vercel Frontend**:
    - Import the repository with root directory `frontend` (uses [`frontend/vercel.json`](frontend/vercel.json)).

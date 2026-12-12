@@ -3,7 +3,6 @@ import logging
 import re
 
 from google import genai
-from google.genai import types
 from pydantic import ValidationError
 
 from app.config import get_settings
@@ -51,41 +50,37 @@ def interpret_guest_message(room_number: str, message: str) -> AIExtractionOutpu
         "8. Keep task titles short and imperative (e.g., 'Deliver extra towels')."
     )
 
+    generation_config: dict[str, object] = {"temperature": 0.1}
+    if "gemini-3" in settings.gemini_model:
+        generation_config["thinking_level"] = "low"
+
     try:
         client = genai.Client(api_key=settings.gemini_api_key)
-        response = client.models.generate_content(
+        interaction = client.interactions.create(
             model=settings.gemini_model,
-            contents=f"Selected room: {room_number}\nGuest message: {message}",
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                response_mime_type="application/json",
-                response_schema=AIExtractionOutput,
-                temperature=0.1,
-            ),
+            input=f"Selected room: {room_number}\nGuest message: {message}",
+            system_instruction=system_instruction,
+            response_format={
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": AIExtractionOutput.model_json_schema(),
+            },
+            generation_config=generation_config,
+            store=False,
+            timeout=20.0,
         )
     except Exception as exc:
-        logger.warning("Gemini API call failed: %s", exc)
+        logger.warning("Gemini Interactions API call failed: %s", exc)
         raise AIServiceError(f"AI service unavailable: {exc}") from exc
 
-    parsed: AIExtractionOutput | None = None
-    if getattr(response, "parsed", None) is not None:
-        raw_parsed = response.parsed
-        if isinstance(raw_parsed, AIExtractionOutput):
-            parsed = raw_parsed
-        else:
-            try:
-                parsed = AIExtractionOutput.model_validate(raw_parsed)
-            except ValidationError as exc:
-                raise AIServiceError(f"AI response failed schema validation: {exc}") from exc
-    else:
-        raw_text = (getattr(response, "text", None) or "").strip()
-        if not raw_text:
-            raise AIServiceError("AI returned an empty response.")
-        try:
-            data = json.loads(raw_text)
-            parsed = AIExtractionOutput.model_validate(data)
-        except (json.JSONDecodeError, ValidationError) as exc:
-            raise AIServiceError(f"AI returned invalid structured JSON: {exc}") from exc
+    raw_text = (getattr(interaction, "output_text", None) or "").strip()
+    if not raw_text:
+        raise AIServiceError("AI returned an empty response.")
+
+    try:
+        parsed = AIExtractionOutput.model_validate_json(raw_text)
+    except (json.JSONDecodeError, ValidationError) as exc:
+        raise AIServiceError(f"AI returned invalid structured JSON: {exc}") from exc
 
     return validate_ai_output(parsed, room_number=room_number, original_message=message)
 
