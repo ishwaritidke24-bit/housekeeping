@@ -1,4 +1,7 @@
 import type {
+  BookingEventPayload,
+  BookingEventRecord,
+  BookingEventResponse,
   CheckoutResponse,
   Cleaner,
   GuestRequest,
@@ -111,6 +114,17 @@ export const housekeepingApi = {
     payload: ResolveGuestRequestPayload,
   ): Promise<GuestRequest> {
     return request<GuestRequest>(`/api/guest-requests/${requestId}/resolve`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getBookingEvents(): Promise<BookingEventRecord[]> {
+    return request<BookingEventRecord[]>("/api/events");
+  },
+
+  sendBookingEvent(payload: BookingEventPayload): Promise<BookingEventResponse> {
+    return request<BookingEventResponse>("/api/events", {
       method: "POST",
       body: JSON.stringify(payload),
     });

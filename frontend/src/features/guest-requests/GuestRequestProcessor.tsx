@@ -6,7 +6,10 @@ import { REQUEST_STATUS_META, formatShortDateTime } from "../../utils/formatters
 interface GuestRequestProcessorProps {
   rooms: RoomSummary[];
   requests: GuestRequest[];
+  loading: boolean;
+  error: string | null;
   submitting: boolean;
+  onRetry: () => void;
   onSubmit: (roomNumber: string, message: string) => Promise<GuestRequest | null>;
   onOpenReviewQueue: () => void;
   onOpenRoom: (roomNumber: string) => void;
@@ -23,7 +26,10 @@ const SAMPLE_MESSAGES = [
 export function GuestRequestProcessor({
   rooms,
   requests,
+  loading,
+  error,
   submitting,
+  onRetry,
   onSubmit,
   onOpenReviewQueue,
   onOpenRoom,
@@ -254,7 +260,23 @@ export function GuestRequestProcessor({
             Original messages are always retained for auditability.
           </p>
 
-          {requests.length === 0 ? (
+          {error ? (
+            <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+              <p className="font-medium">{error}</p>
+              <button
+                type="button"
+                onClick={onRetry}
+                className="mt-2 text-xs font-semibold underline"
+              >
+                Retry loading messages
+              </button>
+            </div>
+          ) : loading && requests.length === 0 ? (
+            <div className="mt-4 space-y-3" aria-busy="true">
+              <div className="h-20 animate-pulse rounded-lg bg-gray-100" />
+              <div className="h-20 animate-pulse rounded-lg bg-gray-100" />
+            </div>
+          ) : requests.length === 0 ? (
             <p className="mt-4 rounded-lg border border-dashed border-[#E5E7EB] p-6 text-center text-sm text-[#4B5563]">
               No guest messages submitted yet.
             </p>

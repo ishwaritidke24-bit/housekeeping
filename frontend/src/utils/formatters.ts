@@ -70,6 +70,20 @@ export const REQUEST_STATUS_META: Record<
   },
 };
 
+export function isTodayIso(iso: string | null): boolean {
+  if (!iso) return false;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return false;
+  const now = new Date();
+  const sameCalendarDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  const diffMs = date.getTime() - now.getTime();
+  const withinNext24Hours = diffMs >= 0 && diffMs <= 24 * 60 * 60 * 1000;
+  return sameCalendarDay || withinNext24Hours;
+}
+
 export function formatShortDateTime(iso: string | null): string {
   if (!iso) return "—";
   const date = new Date(iso);

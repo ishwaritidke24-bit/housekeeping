@@ -10,7 +10,9 @@ import { REQUEST_STATUS_META, formatShortDateTime } from "../../utils/formatters
 interface ReviewQueuePanelProps {
   items: GuestRequest[];
   loading: boolean;
+  error: string | null;
   resolvingId: number | null;
+  onRetry: () => void;
   onResolve: (requestId: number, payload: ResolveGuestRequestPayload) => Promise<void>;
   onOpenRoom: (roomNumber: string) => void;
 }
@@ -38,7 +40,9 @@ const DEFAULT_DRAFT: DraftResolution = {
 export function ReviewQueuePanel({
   items,
   loading,
+  error,
   resolvingId,
+  onRetry,
   onResolve,
   onOpenRoom,
 }: ReviewQueuePanelProps) {
@@ -105,7 +109,23 @@ export function ReviewQueuePanel({
           </span>
         </div>
 
-        {loading && items.length === 0 ? (
+        {error ? (
+          <div className="mt-6 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-medium">{error}</p>
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  className="mt-2 text-xs font-semibold underline"
+                >
+                  Retry loading review queue
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : loading && items.length === 0 ? (
           <div className="mt-6 space-y-3" aria-busy="true">
             <div className="h-24 animate-pulse rounded-lg bg-gray-100" />
             <div className="h-24 animate-pulse rounded-lg bg-gray-100" />

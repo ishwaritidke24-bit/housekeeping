@@ -26,11 +26,25 @@ def find_mismatched_room_mention(message: str, selected_room_number: str) -> str
     return None
 
 
+def _format_ai_error(exc: Exception) -> str:
+    """Convert raw upstream SDK errors into clean, staff-friendly review reasons."""
+    raw = str(exc).lower()
+    if "api_key_invalid" in raw or "api key not valid" in raw or "permission_denied" in raw:
+        return "AI assistant could not authenticate (check server Gemini API key). Saved for manual review."
+    if "timed out" in raw or "timeout" in raw or "deadline_exceeded" in raw:
+        return "AI assistant timed out before responding. Saved for manual review."
+    if "rate" in raw or "quota" in raw or "429" in raw or "resource_exhausted" in raw:
+        return "AI assistant is temporarily busy (rate limit reached). Saved for manual review."
+    return "AI assistant is temporarily unavailable. Saved for manual review."
+
+
 def interpret_guest_message(room_number: str, message: str) -> AIExtractionOutput:
     """Call Gemini with structured JSON output and validate the parsed payload."""
     settings = get_settings()
     if not settings.gemini_api_key.strip():
-        raise AIServiceError("GEMINI_API_KEY is not configured on the server.")
+        raise AIServiceError(
+            "AI assistant is not configured (missing server Gemini API key). Saved for manual review."
+        )
 
     system_instruction = (
         "You are a hotel housekeeping operations assistant at The Grand Hotel.\n"
@@ -71,7 +85,7 @@ def interpret_guest_message(room_number: str, message: str) -> AIExtractionOutpu
         )
     except Exception as exc:
         logger.warning("Gemini Interactions API call failed: %s", exc)
-        raise AIServiceError(f"AI service unavailable: {exc}") from exc
+        raise AIServiceError(_format_ai_error(exc)) from exc
 
     raw_text = (getattr(interaction, "output_text", None) or "").strip()
     if not raw_text:

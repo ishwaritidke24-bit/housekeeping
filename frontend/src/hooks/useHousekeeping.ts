@@ -2,11 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, housekeepingApi } from "../services/api";
 import type {
   BoardSummary,
+  BookingEventPayload,
+  BookingEventRecord,
+  BookingEventResponse,
   Cleaner,
   GuestRequest,
   ResolveGuestRequestPayload,
   RoomDetail,
   RoomSummary,
+  Task,
 } from "../types/housekeeping";
 import type { ToastMessage } from "../components/ToastBanner";
 
@@ -14,12 +18,21 @@ export function useHousekeeping() {
   const [summary, setSummary] = useState<BoardSummary | null>(null);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [cleaners, setCleaners] = useState<Cleaner[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [guestRequests, setGuestRequests] = useState<GuestRequest[]>([]);
   const [reviewQueue, setReviewQueue] = useState<GuestRequest[]>([]);
+  const [bookingEvents, setBookingEvents] = useState<BookingEventRecord[]>([]);
 
   const [boardLoading, setBoardLoading] = useState(true);
   const [boardError, setBoardError] = useState<string | null>(null);
+  const [tasksLoading, setTasksLoading] = useState(false);
+  const [tasksError, setTasksError] = useState<string | null>(null);
+  const [pendingTasksOpen, setPendingTasksOpen] = useState(false);
   const [reviewLoading, setReviewLoading] = useState(false);
+  const [requestsError, setRequestsError] = useState<string | null>(null);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [submittingEvent, setSubmittingEvent] = useState(false);
 
   const [selectedRoomNumber, setSelectedRoomNumber] = useState<string | null>(null);
   const [roomDetail, setRoomDetail] = useState<RoomDetail | null>(null);
@@ -60,8 +73,23 @@ export function useHousekeeping() {
     }
   }, []);
 
+  const loadTasks = useCallback(async () => {
+    setTasksLoading(true);
+    setTasksError(null);
+    try {
+      const taskList = await housekeepingApi.getTasks();
+      setTasks(taskList);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Failed to load pending tasks.";
+      setTasksError(msg);
+    } finally {
+      setTasksLoading(false);
+    }
+  }, []);
+
   const loadRequestsAndReview = useCallback(async () => {
     setReviewLoading(true);
+    setRequestsError(null);
     try {
       const [allReqs, queueReqs] = await Promise.all([
         housekeepingApi.getGuestRequests(),
@@ -69,8 +97,9 @@ export function useHousekeeping() {
       ]);
       setGuestRequests(allReqs);
       setReviewQueue(queueReqs);
-    } catch {
-      // Errors on secondary tabs are surfaced on action or retry.
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Failed to load guest requests.";
+      setRequestsError(msg);
     } finally {
       setReviewLoading(false);
     }
@@ -90,10 +119,34 @@ export function useHousekeeping() {
     }
   }, []);
 
+  const loadBookingEvents = useCallback(async () => {
+    setEventsLoading(true);
+    setEventsError(null);
+    try {
+      const eventList = await housekeepingApi.getBookingEvents();
+      setBookingEvents(eventList);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Failed to load booking events.";
+      setEventsError(msg);
+    } finally {
+      setEventsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadBoard();
     void loadRequestsAndReview();
-  }, [loadBoard, loadRequestsAndReview]);
+    void loadBookingEvents();
+  }, [loadBoard, loadRequestsAndReview, loadBookingEvents]);
+
+  const openPendingTasks = useCallback(() => {
+    setPendingTasksOpen(true);
+    void loadTasks();
+  }, [loadTasks]);
+
+  const closePendingTasks = useCallback(() => {
+    setPendingTasksOpen(false);
+  }, []);
 
   const openRoom = useCallback(
     (roomNumber: string) => {
@@ -117,7 +170,7 @@ export function useHousekeeping() {
         const res = await housekeepingApi.checkoutRoom(roomNumber);
         setRoomDetail(res.room);
         showToast("success", res.message);
-        await loadBoard();
+        await Promise.all([loadBoard(), pendingTasksOpen ? loadTasks() : Promise.resolve()]);
       } catch (err) {
         const msg = err instanceof ApiError ? err.message : "Checkout failed.";
         showToast("error", msg);
@@ -125,7 +178,7 @@ export function useHousekeeping() {
         setActionPending(false);
       }
     },
-    [loadBoard, showToast],
+    [loadBoard, loadTasks, pendingTasksOpen, showToast],
   );
 
   const assignCleaner = useCallback(
@@ -136,6 +189,7 @@ export function useHousekeeping() {
         showToast("success", res.message);
         await Promise.all([
           loadBoard(),
+          pendingTasksOpen ? loadTasks() : Promise.resolve(),
           selectedRoomNumber ? loadRoomDetail(selectedRoomNumber) : Promise.resolve(),
         ]);
       } catch (err) {
@@ -145,7 +199,7 @@ export function useHousekeeping() {
         setActionPending(false);
       }
     },
-    [loadBoard, loadRoomDetail, selectedRoomNumber, showToast],
+    [loadBoard, loadRoomDetail, loadTasks, pendingTasksOpen, selectedRoomNumber, showToast],
   );
 
   const completeTask = useCallback(
@@ -156,6 +210,7 @@ export function useHousekeeping() {
         showToast("success", res.message);
         await Promise.all([
           loadBoard(),
+          pendingTasksOpen ? loadTasks() : Promise.resolve(),
           selectedRoomNumber ? loadRoomDetail(selectedRoomNumber) : Promise.resolve(),
         ]);
       } catch (err) {
@@ -165,7 +220,7 @@ export function useHousekeeping() {
         setActionPending(false);
       }
     },
-    [loadBoard, loadRoomDetail, selectedRoomNumber, showToast],
+    [loadBoard, loadRoomDetail, loadTasks, pendingTasksOpen, selectedRoomNumber, showToast],
   );
 
   const submitGuestRequest = useCallback(
@@ -224,15 +279,93 @@ export function useHousekeeping() {
     [loadBoard, loadRequestsAndReview, loadRoomDetail, selectedRoomNumber, showToast],
   );
 
+  const sendBookingEvent = useCallback(
+    async (payload: BookingEventPayload): Promise<BookingEventResponse | null> => {
+      setSubmittingEvent(true);
+      try {
+        const res = await housekeepingApi.sendBookingEvent(payload);
+        showToast("success", res.message);
+        await Promise.all([
+          loadBoard(),
+          loadBookingEvents(),
+          pendingTasksOpen ? loadTasks() : Promise.resolve(),
+          selectedRoomNumber === res.room_number
+            ? loadRoomDetail(res.room_number)
+            : Promise.resolve(),
+        ]);
+        return res;
+      } catch (err) {
+        const msg = err instanceof ApiError ? err.message : "Failed to process booking event.";
+        showToast("error", msg);
+        return null;
+      } finally {
+        setSubmittingEvent(false);
+      }
+    },
+    [
+      loadBoard,
+      loadBookingEvents,
+      loadRoomDetail,
+      loadTasks,
+      pendingTasksOpen,
+      selectedRoomNumber,
+      showToast,
+    ],
+  );
+
+  const runBookingSequence = useCallback(
+    async (payloads: BookingEventPayload[]): Promise<BookingEventResponse[]> => {
+      setSubmittingEvent(true);
+      const results: BookingEventResponse[] = [];
+      try {
+        for (const payload of payloads) {
+          const res = await housekeepingApi.sendBookingEvent(payload);
+          results.push(res);
+        }
+        showToast("success", `Processed ${results.length} booking updates.`);
+        await Promise.all([
+          loadBoard(),
+          loadBookingEvents(),
+          pendingTasksOpen ? loadTasks() : Promise.resolve(),
+          selectedRoomNumber ? loadRoomDetail(selectedRoomNumber) : Promise.resolve(),
+        ]);
+      } catch (err) {
+        const msg = err instanceof ApiError ? err.message : "Sequence interrupted.";
+        showToast("error", msg);
+      } finally {
+        setSubmittingEvent(false);
+      }
+      return results;
+    },
+    [
+      loadBoard,
+      loadBookingEvents,
+      loadRoomDetail,
+      loadTasks,
+      pendingTasksOpen,
+      selectedRoomNumber,
+      showToast,
+    ],
+  );
+
   return {
     summary,
     rooms,
     cleaners,
+    tasks,
     guestRequests,
     reviewQueue,
+    bookingEvents,
     boardLoading,
     boardError,
+    tasksLoading,
+    tasksError,
+    pendingTasksOpen,
     reviewLoading,
+    requestsError,
+    eventsLoading,
+    eventsError,
+    submittingEvent,
     selectedRoomNumber,
     roomDetail,
     detailLoading,
@@ -243,7 +376,12 @@ export function useHousekeeping() {
     toast,
     dismissToast: () => setToast(null),
     loadBoard,
+    loadTasks,
+    loadRequestsAndReview,
+    loadBookingEvents,
     loadRoomDetail,
+    openPendingTasks,
+    closePendingTasks,
     openRoom,
     closeRoom,
     checkoutRoom,
@@ -251,5 +389,7 @@ export function useHousekeeping() {
     completeTask,
     submitGuestRequest,
     resolveGuestRequest,
+    sendBookingEvent,
+    runBookingSequence,
   };
 }

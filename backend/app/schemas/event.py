@@ -21,3 +21,12 @@ class BookingEventResponse(BaseModel):
     occurred_at: datetime
     status: BookingEventStatus
     message: str
+
+
+class BookingEventRecordResponse(BaseModel):
+    event_id: str
+    room_number: str
+    event_type: str
+    occurred_at: datetime
+    received_at: datetime
+    status: BookingEventStatus

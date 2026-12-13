@@ -151,3 +151,33 @@ export interface ResolveGuestRequestPayload {
   resolution_note?: string;
   actor?: string;
 }
+
+export type BookingEventType = "checkout" | "checkin";
+
+export type BookingEventStatus = "applied" | "ignored_stale" | "duplicate";
+
+export interface BookingEventPayload {
+  event_id: string;
+  type: BookingEventType;
+  room: string;
+  occurred_at: string;
+  guest_name?: string;
+}
+
+export interface BookingEventResponse {
+  event_id: string;
+  room_number: string;
+  event_type: string;
+  occurred_at: string;
+  status: BookingEventStatus;
+  message: string;
+}
+
+export interface BookingEventRecord {
+  event_id: string;
+  room_number: string;
+  event_type: string;
+  occurred_at: string;
+  received_at: string;
+  status: BookingEventStatus;
+}

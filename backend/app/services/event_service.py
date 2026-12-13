@@ -1,6 +1,6 @@
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.exceptions import NotFoundError
 from app.models import Activity, BookingEvent, Room, Task
@@ -12,8 +12,33 @@ from app.models.enums import (
     TaskStatus,
     TaskType,
 )
-from app.schemas.event import BookingEventPayload, BookingEventResponse
+from app.schemas.event import (
+    BookingEventPayload,
+    BookingEventRecordResponse,
+    BookingEventResponse,
+)
 from app.services.serializers import ensure_utc, utc_now
+
+
+def list_booking_events(db: Session) -> list[BookingEventRecordResponse]:
+    events = list(
+        db.scalars(
+            select(BookingEvent)
+            .options(selectinload(BookingEvent.room))
+            .order_by(BookingEvent.received_at.desc())
+        ).all()
+    )
+    return [
+        BookingEventRecordResponse(
+            event_id=e.event_id,
+            room_number=e.room.room_number,
+            event_type=e.event_type.value,
+            occurred_at=ensure_utc(e.occurred_at),  # type: ignore[arg-type]
+            received_at=ensure_utc(e.received_at),  # type: ignore[arg-type]
+            status=e.status,
+        )
+        for e in events
+    ]
 
 
 def process_booking_event(db: Session, payload: BookingEventPayload) -> BookingEventResponse:

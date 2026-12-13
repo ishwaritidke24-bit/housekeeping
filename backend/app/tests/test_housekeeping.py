@@ -352,6 +352,14 @@ def test_booking_events_deduplication_and_stale_ordering(client):
     room_102 = client.get("/api/rooms/102").json()
     assert room_102["status"] == "occupied"
 
+    events_list = client.get("/api/events").json()
+    assert len(events_list) == 3
+    assert {e["event_id"]: e["status"] for e in events_list} == {
+        "e1": "applied",
+        "e2": "applied",
+        "e3": "ignored_stale",
+    }
+
 
 def test_ai_validation_flags_mismatched_room_and_empty_extraction():
     from app.services.ai_service import validate_ai_output
@@ -434,4 +442,87 @@ def test_ai_service_handles_interactions_api_valid_and_invalid_json(monkeypatch)
     valid = ai_service.interpret_guest_message("101", "Please send two extra towels.")
     assert len(valid.tasks) == 1
     assert valid.tasks[0].title == "Deliver extra towels"
+
+
+def test_assign_cleaner_to_completed_task_and_off_duty_cleaner_rejected(client, db_session_factory):
+    from app.models.enums import CleanerAvailability
+
+    # Complete task on Room 103 via checkout -> assign -> complete on Room 101
+    co = client.post("/api/rooms/101/checkout").json()
+    task_id = co["created_task"]["id"]
+    cleaners = client.get("/api/cleaners").json()
+    assert client.post(f"/api/tasks/{task_id}/complete").status_code == 200
+
+    # Reassigning completed task must fail with 409
+    reassign = client.post(
+        f"/api/tasks/{task_id}/assign",
+        json={"cleaner_id": cleaners[0]["id"]},
+    )
+    assert reassign.status_code == 409
+
+    # Off-duty cleaner cannot be assigned to open task on Room 104
+    with db_session_factory() as db:
+        off_duty = Cleaner(name="Off Duty Tester", availability=CleanerAvailability.OFF_DUTY)
+        db.add(off_duty)
+        db.commit()
+        off_duty_id = off_duty.id
+
+    open_tasks = client.get("/api/tasks?status=open&room_number=104").json()
+    assert len(open_tasks) >= 1
+    bad_assign = client.post(
+        f"/api/tasks/{open_tasks[0]['id']}/assign",
+        json={"cleaner_id": off_duty_id},
+    )
+    assert bad_assign.status_code == 409
+
+
+def test_guest_request_whitespace_and_double_resolve_rejected(client, monkeypatch):
+    # Whitespace-only message rejected at schema validation
+    blank = client.post(
+        "/api/guest-requests",
+        json={"room_number": "101", "message": "   "},
+    )
+    assert blank.status_code == 422
+
+    # Route ambiguous message to review, resolve once, then second resolve -> 409
+    monkeypatch.setattr(
+        "app.services.guest_request_service.interpret_guest_message",
+        lambda room_number, message: AIExtractionOutput(
+            tasks=[],
+            notes=[],
+            needs_review=True,
+            review_reason="Unclear request",
+        ),
+    )
+    created = client.post(
+        "/api/guest-requests",
+        json={"room_number": "105", "message": "Maybe later"},
+    ).json()
+    req_id = created["id"]
+
+    first = client.post(
+        f"/api/guest-requests/{req_id}/resolve",
+        json={"tasks": [], "notes": [], "resolution_note": "Spoke with guest"},
+    )
+    assert first.status_code == 200
+
+    second = client.post(
+        f"/api/guest-requests/{req_id}/resolve",
+        json={"tasks": [], "notes": [], "resolution_note": "Duplicate resolve"},
+    )
+    assert second.status_code == 409
+
+
+def test_booking_event_for_nonexistent_room_returns_404(client):
+    resp = client.post(
+        "/api/events",
+        json={
+            "event_id": "e-missing",
+            "type": "checkout",
+            "room": "999",
+            "occurred_at": "2027-01-10T10:00:00Z",
+        },
+    )
+    assert resp.status_code == 404
+
 
